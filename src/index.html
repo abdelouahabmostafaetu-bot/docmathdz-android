@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DocMath DZ</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<style>
+:root{--navy:#0b1f4a;--gold:#d4af37;--bg:#f6f7fb;--card:#fff;--text:#16233f;--muted:#6b7686}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text)}
+header{background:var(--navy);color:#fff;padding:18px 16px 14px;text-align:center}
+header img{width:56px;height:56px;border-radius:14px}header h1{margin:8px 0 2px;font-size:22px}header p{margin:0;color:#c7d2e8;font-size:13px}
+main{padding:16px 14px 86px;max-width:640px;margin:auto}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.stat{background:var(--card);border-radius:14px;padding:14px;text-align:center}.stat b{display:block;font-size:20px;color:var(--navy)}.stat span{font-size:12px;color:var(--muted)}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:10px 0;box-shadow:0 1px 4px rgba(11,31,74,.06)}
+.card h3{margin:0 0 6px;font-size:16px}.meta{font-size:13px;color:var(--muted)}
+input,select{width:100%;padding:12px;border:1px solid #dde3ee;border-radius:12px;margin:6px 0;font-size:15px;background:#fff}
+button{background:var(--navy);color:#fff;border:0;border-radius:12px;padding:12px 18px;font-size:15px;cursor:pointer}
+.gold{background:var(--gold);color:#111}.ghost{background:#eef1f7;color:var(--navy)}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e3e8f2;display:flex;justify-content:space-around;padding:10px 4px calc(10px + env(safe-area-inset-bottom))}
+nav button{background:none;color:var(--muted);font-size:13px;padding:6px}nav button.active{color:var(--navy);font-weight:700}
+.hidden{display:none}.countdown{font-size:15px}.countdown b{color:var(--navy)}
+.problem{white-space:pre-wrap;line-height:1.9;direction:ltr;text-align:left;font-size:15px}
+.solution{background:#f2f6ee;border-radius:12px;padding:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<header><img src="logo.png" alt="DocMath DZ"><h1>DocMath DZ</h1><p>مواضيع دكتوراه الرياضيات في الجزائر</p></header>
+<main>
+<section id="screen-home">
+  <div class="stats">
+    <div class="stat"><b id="st-topics">…</b><span>موضوع</span></div>
+    <div class="stat"><b id="st-unis">…</b><span>جامعة</span></div>
+    <div class="stat"><b id="st-problems">…</b><span>تمرين</span></div>
+  </div>
+  <div class="card countdown">مسابقة باتنة 2 بعد <b id="cd1"></b> يومًا · بجاية بعد <b id="cd2"></b> يومًا</div>
+  <h2>أحدث المواضيع</h2><div id="home-topics"><p class="meta">جارٍ التحميل…</p></div>
+</section>
+<section id="screen-topics" class="hidden">
+  <h2>تصفح المواضيع</h2>
+  <input id="q" placeholder="ابحث بجامعة أو تخصص…">
+  <select id="year"><option value="">كل السنوات</option></select>
+  <div id="topics"><p class="meta">جارٍ التحميل…</p></div>
+</section>
+<section id="screen-topic" class="hidden">
+  <button class="ghost" onclick="show('topics')">رجوع</button>
+  <div class="card"><h3 id="t-title"></h3><p class="meta" id="t-meta"></p>
+  <div id="t-problems"><p class="meta">جارٍ التحميل…</p></div>
+  <p><button class="gold" onclick="fav()">حفظ في المفضلة</button></p></div>
+</section>
+<section id="screen-universities" class="hidden"><h2>الجامعات</h2><div id="unis"><p class="meta">جارٍ التحميل…</p></div></section>
+<section id="screen-news" class="hidden"><h2>إعلانات المسابقات</h2><div id="news"><p class="meta">جارٍ التحميل…</p></div></section>
+<section id="screen-more" class="hidden"><h2>المفضلة والإعدادات</h2><div id="favs"></div>
+  <div class="card"><h3>الإعدادات</h3><p class="meta">اللغة: العربية · المظهر: فاتح · التخزين المؤقت دون اتصال: مفعّل للمواضيع المشاهدة</p></div>
+</section>
+</main>
+<nav>
+  <button data-s="home" class="active">الرئيسية</button>
+  <button data-s="topics">المواضيع</button>
+  <button data-s="universities">الجامعات</button>
+  <button data-s="news">الإعلانات</button>
+  <button data-s="more">المزيد</button>
+</nav>
+<script>
+const invoke = window.__TAURI__?.core?.invoke;
+const API = 'https://docmathdz.dev/api/mobile/v1';
+let TOPICS=[], current=null, debounce=null;
+
+// جلب عبر نواة Rust داخل التطبيق، أو مباشرة عند المعاينة في المتصفح
+async function api(cmd, args, path){
+  if(invoke) return invoke(cmd, args||{});
+  const r = await fetch(API+path);
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function show(s){document.querySelectorAll('main section').forEach(e=>e.classList.add('hidden'));
+  document.getElementById('screen-'+s).classList.remove('hidden');
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.s===s));}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.s));
+function uniName(t){return t.university?.nameAr||t.university?.name||''}
+function specName(t){return t.specialty?.nameAr||t.specialty?.name||''}
+function card(t){return `<div class="card" onclick="openTopic('${esc(t.slug)}')"><h3>${esc(t.title)}</h3>
+ <p class="meta">${esc(uniName(t))} · ${t.year} · ${esc(specName(t))} · ${t.problemsCount} تمارين ${t.hasSolution?'· مع الحل':''}</p></div>`}
+function renderFavs(){
+  const favs=JSON.parse(localStorage.getItem('favs')||'[]');
+  document.getElementById('favs').innerHTML=favs.map(card).join('')||'<p>لا مفضلة بعد</p>';
+}
+async function loadHome(){
+  try{
+    const {data} = await api('fetch_home',{},'/home');
+    document.getElementById('st-topics').textContent=data.stats.topicsCount;
+    document.getElementById('st-unis').textContent=data.stats.universitiesCount;
+    document.getElementById('st-problems').textContent=data.stats.problemsCount??'—';
+    document.getElementById('home-topics').innerHTML=data.latestTopics.map(card).join('');
+    localStorage.setItem('home-cache',JSON.stringify(data));
+  }catch(e){
+    const c=JSON.parse(localStorage.getItem('home-cache')||'null');
+    if(c){document.getElementById('home-topics').innerHTML=c.latestTopics.map(card).join('');}
+    else document.getElementById('home-topics').innerHTML='<p class="meta">تعذر الاتصال بالموقع</p>';
+  }
+}
+async function loadTopics(){
+  const q=document.getElementById('q').value.trim(), y=document.getElementById('year').value;
+  const qs=new URLSearchParams({limit:'30'}); if(q)qs.set('q',q); if(y)qs.set('year',y);
+  try{
+    const res=await api('fetch_topics',{query:q||null,year:y?Number(y):null,university:null,specialty:null,page:1},'/topics?'+qs);
+    TOPICS=res.data;
+    localStorage.setItem('topics-cache',JSON.stringify(TOPICS));
+  }catch(e){
+    TOPICS=JSON.parse(localStorage.getItem('topics-cache')||'[]');
+  }
+  document.getElementById('topics').innerHTML=TOPICS.map(card).join('')||'<p>لا نتائج</p>';
+}
+async function loadUnis(){
+  try{
+    const {data}=await api('fetch_universities',{},'/universities');
+    document.getElementById('unis').innerHTML=data.map(u=>
+      `<div class="card"><h3>${esc(u.nameAr||u.name)}</h3><p class="meta">${u.topicsCount} موضوع</p></div>`).join('');
+  }catch(e){document.getElementById('unis').innerHTML='<p class="meta">تعذر الاتصال بالموقع</p>';}
+}
+async function loadNews(){
+  try{
+    const {data}=await api('fetch_announcements',{},'/announcements?limit=30');
+    document.getElementById('news').innerHTML=data.map(n=>
+      `<div class="card"><h3>${esc(n.title)}</h3><p class="meta">${esc(n.university||'')} · ${esc(n.publishedAt||'')}</p></div>`).join('')
+      ||'<p class="meta">لا إعلانات حاليًا</p>';
+  }catch(e){document.getElementById('news').innerHTML='<p class="meta">تعذر الاتصال بالموقع</p>';}
+}
+// عرض نص التمرين مع معادلات KaTeX بين $ و $$
+function renderMathText(text){
+  const parts=String(text||'').split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g);
+  return parts.map(p=>{
+    const m=p.match(/^\$\$([\s\S]+)\$\$$/)||p.match(/^\$([^$\n]+)\$$/);
+    if(m&&window.katex){try{return katex.renderToString(m[1],{displayMode:p.startsWith('$$'),throwOnError:false})}catch(e){}}
+    return esc(p);
+  }).join('');
+}
+async function openTopic(slug){
+  show('topic');
+  document.getElementById('t-problems').innerHTML='<p class="meta">جارٍ التحميل…</p>';
+  try{
+    const {data:t}=await api('fetch_topic',{slug},'/topics/'+encodeURIComponent(slug));
+    current=t;
+    localStorage.setItem('topic-'+slug,JSON.stringify(t));
+    renderTopic(t);
+  }catch(e){
+    const c=JSON.parse(localStorage.getItem('topic-'+slug)||'null');
+    if(c){current=c;renderTopic(c);}
+    else document.getElementById('t-problems').innerHTML='<p class="meta">تعذر الاتصال بالموقع</p>';
+  }
+}
+function renderTopic(t){
+  document.getElementById('t-title').textContent=t.title;
+  document.getElementById('t-meta').textContent=`${uniName(t)} · ${t.year} · ${specName(t)}`;
+  document.getElementById('t-problems').innerHTML=(t.problems||[]).map((p,i)=>`
+    <div><h4>تمرين ${p.problemNumber||i+1}${p.title?' — '+esc(p.title):''}</h4>
+    <div class="problem">${renderMathText(p.statement)}</div>
+    ${p.solution?`<button class="ghost" onclick="this.nextElementSibling.classList.toggle('hidden')">إظهار / إخفاء الحل</button>
+    <div class="solution hidden"><div class="problem">${renderMathText(p.solution)}</div></div>`:''}
+    </div>`).join('')||'<p class="meta">لا تمارين مكتوبة، افتح الموضوع في الموقع</p>';
+}
+function fav(){if(!current)return;const f=JSON.parse(localStorage.getItem('favs')||'[]');
+  if(!f.find(t=>t.slug===current.slug))f.push(current);
+  localStorage.setItem('favs',JSON.stringify(f));renderFavs();alert('حُفظ في المفضلة');}
+const yearSel=document.getElementById('year');
+for(let y=2026;y>=2012;y--){const o=document.createElement('option');o.textContent=y;yearSel.appendChild(o);}
+document.getElementById('q').oninput=()=>{clearTimeout(debounce);debounce=setTimeout(loadTopics,400);};
+yearSel.onchange=loadTopics;
+const days=d=>Math.max(0,Math.ceil((new Date(d)-Date.now())/864e5));
+document.getElementById('cd1').textContent=days('2027-01-07');
+document.getElementById('cd2').textContent=days('2027-01-09');
+renderFavs();loadHome();loadTopics();loadUnis();loadNews();
+</script>
+</body>
+</html>
